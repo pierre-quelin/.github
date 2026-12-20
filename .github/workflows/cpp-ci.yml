@@ -1,0 +1,443 @@
+name: Reusable C++ CI
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        description: 'Project identifier used in artifact names (e.g. Foundation, Sample)'
+        required: true
+        type: string
+      debian-apt-packages:
+        description: 'Extra Debian apt packages required by the project'
+        required: false
+        type: string
+        default: 'libusb-1.0-0-dev'
+      debian-arm64-apt-packages:
+        description: 'Extra Debian arm64 apt packages for cross-compilation'
+        required: false
+        type: string
+        default: 'libusb-1.0-0-dev:arm64'
+      msys2-pacboy-packages:
+        description: 'Extra MSYS2 pacboy packages for MinGW64'
+        required: false
+        type: string
+        default: 'libusb:p'
+      enable-arm64:
+        description: 'Enable Linux aarch64 cross-compilation job'
+        required: false
+        type: boolean
+        default: true
+      enable-sanitizers:
+        description: 'Enable ASan+UBSan and TSan jobs'
+        required: false
+        type: boolean
+        default: true
+      enable-perf:
+        description: 'Enable Callgrind benchmark step'
+        required: false
+        type: boolean
+        default: false
+      enable-coverage:
+        description: 'Enable gcovr coverage step'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  debian-gcc:
+    name: Debian Trixie (GCC + Quality + Docs)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-x86_64-trixie
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates clang clang-format clang-tidy cmake cppcheck \
+            doxygen gcovr git graphviz pkg-config python3 python3-pip python3-xmlschema valgrind \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Install gprof2dot
+        shell: bash
+        run: python3 -m pip install --no-cache-dir --break-system-packages gprof2dot
+
+      - name: Fetch and compile
+        shell: bash
+        run: ./Build.sh --preset linux-gcc-release all
+
+      - name: Run unit tests
+        shell: bash
+        run: ./Build.sh --preset linux-gcc-release utest
+
+      - name: Publish unit test report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-utest
+          path: |
+            build/linux-gcc-release/*_utests.log
+            build/linux-gcc-release/*_utests-summary.md
+          if-no-files-found: warn
+
+      - name: Run unit tests with coverage
+        if: inputs.enable-coverage
+        shell: bash
+        run: ./Build.sh coverage
+
+      - name: Publish coverage report
+        if: always() && inputs.enable-coverage
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-coverage
+          path: |
+            build-cov/coverage.html
+            build-cov/coverage.*.html
+            build-cov/coverage.css
+            build-cov/coverage.xml
+          if-no-files-found: warn
+
+      - name: Run static checks
+        shell: bash
+        run: ./Build.sh --preset linux-gcc-release check
+
+      - name: Publish static check report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-cppcheck
+          path: |
+            build-check/
+            dist/cppcheck-result.xml
+          if-no-files-found: warn
+
+      - name: Run Callgrind performance benchmark
+        if: inputs.enable-perf
+        shell: bash
+        run: |
+          ./Build.sh perf
+          if [ -f build-perf/bench-summary.md ]; then
+            {
+              echo "### Callgrind Benchmark Summary"
+              cat build-perf/bench-summary.md
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Publish performance report
+        if: always() && inputs.enable-perf
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-perf
+          path: |
+            build-perf/bench-summary.md
+            build-perf/callgrind-report.txt
+            build-perf/callgrind.svg
+            build-perf/callgrind.out
+          if-no-files-found: warn
+
+      - name: Generate documentation
+        shell: bash
+        run: ./Build.sh doc
+
+      - name: Publish dist artifact
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-dist
+          path: dist/
+
+  debian-clang:
+    name: Debian Trixie (Clang Release)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-x86_64-trixie
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config clang lld cmake make ca-certificates git python3 python3-xmlschema \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Fetch, build, and test with Clang
+        shell: bash
+        run: ./Build.sh --preset linux-clang-release fetch gen utest
+
+  debian-asan-ubsan:
+    if: inputs.enable-sanitizers
+    name: Debian Trixie (ASan + UBSan)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-x86_64-trixie
+      BUILD_CONFIG: Debug
+      ASAN_OPTIONS: detect_leaks=0
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config build-essential cmake ca-certificates git python3 python3-xmlschema \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Fetch, build, and test (ASan + UBSan)
+        shell: bash
+        run: ./Build.sh --preset linux-gcc-asan fetch gen utest
+
+  debian-tsan:
+    if: inputs.enable-sanitizers
+    name: Debian Trixie (TSan)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+      options: --security-opt seccomp=unconfined
+    env:
+      BUILD_TARGET: linux-x86_64-trixie
+      BUILD_CONFIG: Debug
+      TSAN_OPTIONS: suppressions=tools/tsan.supp
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config build-essential cmake ca-certificates git python3 python3-xmlschema \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Fetch, build, and test (TSan)
+        shell: bash
+        run: setarch x86_64 -R ./Build.sh --preset linux-gcc-tsan fetch gen utest
+
+  debian-aarch64:
+    if: inputs.enable-arm64
+    name: Cross-build Raspberry Pi (linux-aarch64-trixie)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-aarch64-trixie
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 cross-toolchain and dependencies
+        shell: bash
+        run: |
+          dpkg --add-architecture arm64
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates cmake g++ g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            git make pkg-config python3 python3-xmlschema \
+            ${{ inputs.debian-apt-packages }} ${{ inputs.debian-arm64-apt-packages }}
+
+      - name: Fetch dependencies
+        shell: bash
+        run: ./Build.sh fetch
+
+      - name: Build host statemachine_gen tool if present
+        shell: bash
+        run: |
+          BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
+          if cmake --build --preset linux-gcc-release --target help | grep -q "statemachine_gen"; then
+            cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
+          fi
+
+      - name: Configure, build, and install ARM64
+        shell: bash
+        env:
+          PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig
+        run: |
+          EXTRA_ARGS=()
+          if [ -x "$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen")
+          fi
+          cmake --preset linux-aarch64-release "${EXTRA_ARGS[@]}"
+          cmake --build --preset linux-aarch64-release --parallel "$(nproc)"
+          cmake --install build/linux-aarch64-release
+
+      - name: Publish ARM64 artifact
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-trixie-aarch64-dist
+          path: dist/linux-aarch64-trixie/
+
+  windows-mingw64:
+    name: Windows MinGW64 UCRT64 (Clang)
+    runs-on: windows-latest
+    env:
+      BUILD_TARGET: mingw64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Redirect TEMP/TMP to runner temp drive
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Setup MSYS2 UCRT64
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            toolchain:p
+            make:p
+            cmake:p
+            clang:u
+            clang-tools-extra:p
+            doxygen:p
+            graphviz:p
+            ${{ inputs.msys2-pacboy-packages }}
+
+      - name: Export MSYS2 root path
+        shell: pwsh
+        run: |
+          "MSYS2_ROOT=${{ steps.msys2.outputs.msys2-location }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Cppcheck and Python dependencies
+        shell: pwsh
+        run: |
+          choco install -y cppcheck
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+
+      - name: Fetch and compile
+        shell: pwsh
+        run: .\Build.ps1 all -Preset mingw64-release
+
+      - name: Run unit tests
+        shell: pwsh
+        run: .\Build.ps1 utest -Preset mingw64-release
+
+      - name: Publish unit test log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-mingw64-utest
+          path: |
+            build/mingw64-release/*_utests.log
+            build/mingw64-release/*_utests-summary.md
+          if-no-files-found: warn
+
+      - name: Run static checks
+        shell: pwsh
+        run: .\Build.ps1 check -Preset mingw64-release
+
+      - name: Publish static check report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-mingw64-cppcheck
+          path: |
+            build-check/
+            dist/cppcheck-result.xml
+          if-no-files-found: warn
+
+      - name: Generate documentation
+        shell: pwsh
+        run: .\Build.ps1 doc
+
+      - name: Publish dist artifact
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-mingw64-ucrt-dist
+          path: dist/
+
+  windows-msvc:
+    name: Windows MSVC Latest (x86_64)
+    runs-on: windows-latest
+    env:
+      BUILD_TARGET: msvc-latest-x86_64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+          choco install -y doxygen graphviz cppcheck cmake
+
+      - name: Fetch and compile
+        shell: pwsh
+        run: .\Build.ps1 all -Config Release
+
+      - name: Run unit tests
+        shell: pwsh
+        run: .\Build.ps1 utest -Config Release
+
+      - name: Publish unit test log
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-utest
+          path: |
+            build/*/*_utests.log
+            build/*/*_utests-summary.md
+          if-no-files-found: warn
+
+      - name: Run static checks
+        shell: pwsh
+        run: .\Build.ps1 check -Config Release
+
+      - name: Publish static check report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-cppcheck
+          path: |
+            build-check/
+            dist/cppcheck-result.xml
+          if-no-files-found: warn
+
+      - name: Generate documentation
+        shell: pwsh
+        run: .\Build.ps1 doc
+
+      - name: Publish dist artifact
+        if: success()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-dist
+          path: dist/

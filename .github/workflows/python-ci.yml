@@ -1,0 +1,79 @@
+name: Reusable Python CI
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        description: 'Project identifier (e.g. logger_client, statemachine_designer)'
+        required: true
+        type: string
+      python-version:
+        description: 'Python version to test against'
+        required: false
+        type: string
+        default: '3.12'
+      use-qt:
+        description: 'Install headless Qt/X11 dependencies (xvfb, libgl1, libxkbcommon) on Linux'
+        required: false
+        type: boolean
+        default: true
+      test-path:
+        description: 'Path passed to pytest'
+        required: false
+        type: string
+        default: 'tests'
+
+jobs:
+  lint-and-test:
+    name: Lint & Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install Linux headless Qt runtime libraries
+        if: runner.os == 'Linux' && inputs.use-qt
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ruff pytest pytest-qt
+          if (Test-Path requirements.txt) { python -m pip install -r requirements.txt }
+          if (Test-Path requirements-dev.txt) { python -m pip install -r requirements-dev.txt }
+          if ((Test-Path pyproject.toml) -or (Test-Path setup.py)) { python -m pip install -e . }
+
+      - name: Run Ruff linter
+        shell: pwsh
+        run: ruff check .
+
+      - name: Run pytest (Linux with xvfb)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          if [ "${{ inputs.use-qt }}" = "true" ]; then
+            xvfb-run -a pytest "${{ inputs.test-path }}" -v
+          else
+            pytest "${{ inputs.test-path }}" -v
+          fi
+
+      - name: Run pytest (Windows)
+        if: runner.os == 'Windows'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        shell: pwsh
+        run: pytest "${{ inputs.test-path }}" -v

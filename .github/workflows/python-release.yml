@@ -1,0 +1,141 @@
+name: Reusable Python Release
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        description: 'Project identifier (e.g. logger_client, statemachine_designer)'
+        required: true
+        type: string
+      entry-point:
+        description: 'Python entry-point script if no Build.sh/Build.ps1 package step is provided'
+        required: false
+        type: string
+        default: 'src/main.py'
+      python-version:
+        description: 'Python version used for standalone packaging'
+        required: false
+        type: string
+        default: '3.12'
+      version:
+        description: 'Release version tag (defaults to github.ref_name)'
+        required: false
+        type: string
+        default: ''
+
+jobs:
+  package-linux:
+    name: Package Linux x86_64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install dependencies and PyInstaller
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgl1 libegl1 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3 binutils
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+          if [ -f pyproject.toml ] || [ -f setup.py ]; then python -m pip install .; fi
+
+      - name: Build standalone bundle
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+          BUNDLE_DIR="dist/${{ inputs.project-name }}-${VERSION}-Linux-x86_64"
+          mkdir -p "${BUNDLE_DIR}" release-assets
+          if [ -x ./Build.sh ] && grep -q "package" ./Build.sh; then
+            ./Build.sh package
+          else
+            pyinstaller --noconfirm --clean --windowed \
+              --name "${{ inputs.project-name }}" \
+              --distpath "${BUNDLE_DIR}" \
+              "${{ inputs.entry-point }}"
+          fi
+          for f in LICENSE COPYING.GPL3 COPYING.LGPL3 THIRD_PARTY_NOTICES.md README.md; do
+            if [ -f "$f" ]; then cp "$f" "${BUNDLE_DIR}/"; fi
+          done
+          ARCHIVE="${{ inputs.project-name }}-${VERSION}-Linux-x86_64-pyinstaller.tar.gz"
+          tar -czf "release-assets/${ARCHIVE}" -C "${BUNDLE_DIR}" .
+          (cd release-assets && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-x86_64
+          path: release-assets/*
+
+  package-windows:
+    name: Package Windows x86_64
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install dependencies and PyInstaller
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller
+          if (Test-Path requirements.txt) { python -m pip install -r requirements.txt }
+          if ((Test-Path pyproject.toml) -or (Test-Path setup.py)) { python -m pip install . }
+
+      - name: Build standalone bundle
+        shell: pwsh
+        run: |
+          $version = if ("${{ inputs.version }}" -ne "") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
+          $bundleDir = "dist\${{ inputs.project-name }}-$version-Windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $bundleDir, release-assets | Out-Null
+          if ((Test-Path .\Build.ps1) -and (Select-String -Path .\Build.ps1 -Pattern "package" -Quiet)) {
+            .\Build.ps1 package
+          } else {
+            pyinstaller --noconfirm --clean --windowed `
+              --name "${{ inputs.project-name }}" `
+              --distpath "$bundleDir" `
+              "${{ inputs.entry-point }}"
+          }
+          foreach ($f in @("LICENSE", "COPYING.GPL3", "COPYING.LGPL3", "THIRD_PARTY_NOTICES.md", "README.md")) {
+            if (Test-Path $f) { Copy-Item $f $bundleDir }
+          }
+          $archive = "${{ inputs.project-name }}-$version-Windows-x86_64-pyinstaller.zip"
+          Compress-Archive -Path "$bundleDir\*" -DestinationPath "release-assets\$archive" -Force
+          $hash = (Get-FileHash "release-assets\$archive" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archive" | Out-File -FilePath "release-assets\$archive.sha256" -Encoding ascii
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows-x86_64
+          path: release-assets/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [package-linux, package-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v6
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version || github.ref_name }}
+          generate_release_notes: true
+          files: all-assets/*

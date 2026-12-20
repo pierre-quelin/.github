@@ -1,0 +1,271 @@
+name: Reusable C++ Release
+
+on:
+  workflow_call:
+    inputs:
+      project-name:
+        description: 'Project identifier used in artifact names (e.g. Foundation, Sample)'
+        required: true
+        type: string
+      version:
+        description: 'Release version tag (defaults to github.ref_name)'
+        required: false
+        type: string
+        default: ''
+      debian-apt-packages:
+        description: 'Extra Debian apt packages required by the project'
+        required: false
+        type: string
+        default: 'libusb-1.0-0-dev'
+      debian-arm64-apt-packages:
+        description: 'Extra Debian arm64 apt packages for cross-compilation'
+        required: false
+        type: string
+        default: 'libusb-1.0-0-dev:arm64'
+      msys2-pacboy-packages:
+        description: 'Extra MSYS2 pacboy packages for MinGW64'
+        required: false
+        type: string
+        default: 'libusb:p'
+      enable-arm64:
+        description: 'Enable Linux aarch64 cross-compiled release asset'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  build-linux-x86_64:
+    name: Package Linux x86_64 (Clang)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-x86_64-trixie
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            pkg-config clang lld cmake make ca-certificates git python3 python3-xmlschema tar gzip \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Fetch, build, test, and install
+        shell: bash
+        run: ./Build.sh --preset linux-clang-release fetch gen utest
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+          ARCHIVE="${{ inputs.project-name }}-${VERSION}-Linux-x86_64-clang.tar.gz"
+          mkdir -p release-assets
+          tar -czf "release-assets/${ARCHIVE}" -C "dist/${BUILD_TARGET}" .
+          (cd release-assets && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-x86_64-clang
+          path: release-assets/*
+
+  build-linux-aarch64:
+    if: inputs.enable-arm64
+    name: Package Linux aarch64 (GCC)
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie
+    env:
+      BUILD_TARGET: linux-aarch64-trixie
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install ARM64 cross-toolchain and dependencies
+        shell: bash
+        run: |
+          dpkg --add-architecture arm64
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates cmake g++ g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            git make pkg-config python3 python3-xmlschema tar gzip \
+            ${{ inputs.debian-apt-packages }} ${{ inputs.debian-arm64-apt-packages }}
+
+      - name: Fetch dependencies
+        shell: bash
+        run: ./Build.sh fetch
+
+      - name: Build host statemachine_gen tool if present
+        shell: bash
+        run: |
+          BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
+          if cmake --build --preset linux-gcc-release --target help | grep -q "statemachine_gen"; then
+            cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
+          fi
+
+      - name: Configure, build, and install ARM64
+        shell: bash
+        env:
+          PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig
+        run: |
+          EXTRA_ARGS=()
+          if [ -x "$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen")
+          fi
+          cmake --preset linux-aarch64-release "${EXTRA_ARGS[@]}"
+          cmake --build --preset linux-aarch64-release --parallel "$(nproc)"
+          cmake --install build/linux-aarch64-release
+
+      - name: Package release archive
+        shell: bash
+        run: |
+          VERSION="${{ inputs.version || github.ref_name }}"
+          ARCHIVE="${{ inputs.project-name }}-${VERSION}-Linux-aarch64-gcc.tar.gz"
+          mkdir -p release-assets
+          tar -czf "release-assets/${ARCHIVE}" -C "dist/${BUILD_TARGET}" .
+          (cd release-assets && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-linux-aarch64-gcc
+          path: release-assets/*
+
+  build-windows-msvc:
+    name: Package Windows x86_64 (MSVC)
+    runs-on: windows-latest
+    env:
+      BUILD_TARGET: msvc-latest-x86_64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+          choco install -y cmake
+
+      - name: Fetch, build, test, and install
+        shell: pwsh
+        run: |
+          .\Build.ps1 all -Config Release
+          .\Build.ps1 utest -Config Release
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          $version = if ("${{ inputs.version }}" -ne "") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
+          $archive = "${{ inputs.project-name }}-$version-Windows-x86_64-msvc.zip"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Compress-Archive -Path "dist\$env:BUILD_TARGET\*" -DestinationPath "release-assets\$archive" -Force
+          $hash = (Get-FileHash "release-assets\$archive" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archive" | Out-File -FilePath "release-assets\$archive.sha256" -Encoding ascii
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows-x86_64-msvc
+          path: release-assets/*
+
+  build-windows-mingw64:
+    name: Package Windows x86_64 (MinGW64 Clang)
+    runs-on: windows-latest
+    env:
+      BUILD_TARGET: mingw64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Redirect TEMP/TMP to runner temp drive
+        shell: pwsh
+        run: |
+          "TEMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$env:RUNNER_TEMP" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Setup MSYS2 UCRT64
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          pacboy: >-
+            toolchain:p
+            make:p
+            cmake:p
+            clang:u
+            ${{ inputs.msys2-pacboy-packages }}
+
+      - name: Export MSYS2 root path
+        shell: pwsh
+        run: |
+          "MSYS2_ROOT=${{ steps.msys2.outputs.msys2-location }}" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+
+      - name: Fetch, build, test, and install
+        shell: pwsh
+        run: |
+          .\Build.ps1 all -Preset mingw64-release
+          .\Build.ps1 utest -Preset mingw64-release
+
+      - name: Package release archive
+        shell: pwsh
+        run: |
+          $version = if ("${{ inputs.version }}" -ne "") { "${{ inputs.version }}" } else { "${{ github.ref_name }}" }
+          $archive = "${{ inputs.project-name }}-$version-Windows-x86_64-mingw64-clang.zip"
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          Compress-Archive -Path "dist\$env:BUILD_TARGET\*" -DestinationPath "release-assets\$archive" -Force
+          $hash = (Get-FileHash "release-assets\$archive" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $archive" | Out-File -FilePath "release-assets\$archive.sha256" -Encoding ascii
+
+      - name: Upload release asset
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-windows-x86_64-mingw64-clang
+          path: release-assets/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs:
+      - build-linux-x86_64
+      - build-linux-aarch64
+      - build-windows-msvc
+      - build-windows-mingw64
+    if: always() && (needs.build-linux-x86_64.result == 'success') && (needs.build-windows-msvc.result == 'success') && (needs.build-windows-mingw64.result == 'success') && (needs.build-linux-aarch64.result == 'success' || needs.build-linux-aarch64.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release assets
+        uses: actions/download-artifact@v6
+        with:
+          path: all-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.version || github.ref_name }}
+          generate_release_notes: true
+          files: all-assets/*
