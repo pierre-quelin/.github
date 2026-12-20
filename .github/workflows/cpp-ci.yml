@@ -331,7 +331,8 @@ jobs:
       - name: Install Cppcheck and Python dependencies
         shell: pwsh
         run: |
-          choco install -y cppcheck
+          winget install --id Cppcheck.Cppcheck --exact --silent --accept-package-agreements --accept-source-agreements
+          "$env:ProgramFiles\Cppcheck" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
           python -m pip install --upgrade pip
           if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
 
@@ -398,7 +399,12 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
-          choco install -y doxygen graphviz cppcheck cmake
+          winget install --id DimitriVanHeesch.Doxygen --exact --silent --accept-package-agreements --accept-source-agreements
+          winget install --id Graphviz.Graphviz --exact --silent --accept-package-agreements --accept-source-agreements
+          winget install --id Cppcheck.Cppcheck --exact --silent --accept-package-agreements --accept-source-agreements
+          "$env:ProgramFiles\doxygen\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$env:ProgramFiles\Graphviz\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "$env:ProgramFiles\Cppcheck" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Fetch and compile
         shell: pwsh
