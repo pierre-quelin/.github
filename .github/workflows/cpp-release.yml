@@ -103,7 +103,7 @@ jobs:
       - name: Build host statemachine_gen tool if present
         shell: bash
         run: |
-          if [ -d src/tools/statemachine_gen ]; then
+          if [ -d src/tools/statemachine_gen ] || [ -d lib/Foundation/src/tools/statemachine_gen ]; then
             BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
             cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
           fi
