@@ -260,8 +260,8 @@ jobs:
       - name: Build host statemachine_gen tool if present
         shell: bash
         run: |
-          BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
-          if cmake --build --preset linux-gcc-release --target help | grep -q "statemachine_gen"; then
+          if [ -d src/tools/statemachine_gen ]; then
+            BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
             cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
           fi
 
