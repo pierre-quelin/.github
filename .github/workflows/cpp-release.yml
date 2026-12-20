@@ -212,6 +212,7 @@ jobs:
             make:p
             cmake:p
             clang:u
+            python-xmlschema:p
             ${{ inputs.msys2-pacboy-packages }}
 
       - name: Export MSYS2 root path

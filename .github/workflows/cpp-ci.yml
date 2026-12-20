@@ -320,6 +320,7 @@ jobs:
             clang-tools-extra:p
             doxygen:p
             graphviz:p
+            python-xmlschema:p
             ${{ inputs.msys2-pacboy-packages }}
 
       - name: Export MSYS2 root path
