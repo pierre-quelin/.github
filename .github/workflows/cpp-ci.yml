@@ -314,7 +314,7 @@ jobs:
             -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
             -DCMAKE_PREFIX_PATH=/tmp/foundation-install
           cmake --build /tmp/consumer-build --parallel "$(nproc)"
-          file /tmp/consumer-build/consumer_test
+          readelf -h /tmp/consumer-build/consumer_test
 
       - name: Publish ARM64 artifact
         if: success()
