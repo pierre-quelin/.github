@@ -77,9 +77,18 @@ jobs:
         shell: bash
         run: ./Build.sh --preset linux-gcc-release utest
 
+      - name: Verify downstream consumer install (find_package)
+        if: hashFiles('tests/consumer/CMakeLists.txt') != ''
+        shell: bash
+        run: |
+          cmake --install build/linux-gcc-release --prefix /tmp/foundation-install
+          cmake -S tests/consumer -B /tmp/consumer-build -DCMAKE_PREFIX_PATH=/tmp/foundation-install
+          cmake --build /tmp/consumer-build --parallel "$(nproc)"
+          /tmp/consumer-build/consumer_test
+
       - name: Publish unit test report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-utest
           path: |
@@ -94,7 +103,7 @@ jobs:
 
       - name: Publish coverage report
         if: always() && inputs.enable-coverage
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-coverage
           path: |
@@ -110,7 +119,7 @@ jobs:
 
       - name: Publish static check report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-cppcheck
           path: |
@@ -132,7 +141,7 @@ jobs:
 
       - name: Publish performance report
         if: always() && inputs.enable-perf
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-perf
           path: |
@@ -148,7 +157,7 @@ jobs:
 
       - name: Publish dist artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-dist
           path: dist/
@@ -176,6 +185,17 @@ jobs:
       - name: Fetch, build, and test with Clang
         shell: bash
         run: ./Build.sh --preset linux-clang-release fetch gen utest
+
+      - name: Verify downstream consumer install (find_package)
+        if: hashFiles('tests/consumer/CMakeLists.txt') != ''
+        shell: bash
+        run: |
+          cmake --install build/linux-clang-release --prefix /tmp/foundation-install
+          cmake -S tests/consumer -B /tmp/consumer-build \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_PREFIX_PATH=/tmp/foundation-install
+          cmake --build /tmp/consumer-build --parallel "$(nproc)"
+          /tmp/consumer-build/consumer_test
 
   debian-asan-ubsan:
     if: inputs.enable-sanitizers
@@ -280,9 +300,25 @@ jobs:
           cmake --build --preset linux-aarch64-release --parallel "$(nproc)"
           cmake --install build/linux-aarch64-release
 
+      - name: Verify downstream consumer cross-build (find_package)
+        if: hashFiles('tests/consumer/CMakeLists.txt') != ''
+        shell: bash
+        env:
+          PKG_CONFIG_PATH: /usr/lib/aarch64-linux-gnu/pkgconfig
+        run: |
+          cmake --install build/linux-aarch64-release --prefix /tmp/foundation-install
+          cmake -S tests/consumer -B /tmp/consumer-build \
+            -DCMAKE_SYSTEM_NAME=Linux \
+            -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+            -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+            -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+            -DCMAKE_PREFIX_PATH=/tmp/foundation-install
+          cmake --build /tmp/consumer-build --parallel "$(nproc)"
+          file /tmp/consumer-build/consumer_test
+
       - name: Publish ARM64 artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-trixie-aarch64-dist
           path: dist/linux-aarch64-trixie/
@@ -346,9 +382,20 @@ jobs:
         shell: pwsh
         run: .\Build.ps1 utest -Preset mingw64-release
 
+      - name: Verify downstream consumer install (find_package)
+        if: hashFiles('tests/consumer/CMakeLists.txt') != ''
+        shell: pwsh
+        run: |
+          $installPrefix = Join-Path $env:RUNNER_TEMP "foundation-install"
+          $consumerBuild = Join-Path $env:RUNNER_TEMP "consumer-build"
+          cmake --install build/mingw64-release --prefix $installPrefix
+          cmake -S tests/consumer -B $consumerBuild -G "MinGW Makefiles" -DCMAKE_PREFIX_PATH="$installPrefix"
+          cmake --build $consumerBuild --parallel
+          & (Join-Path $consumerBuild "consumer_test.exe")
+
       - name: Publish unit test log
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-mingw64-utest
           path: |
@@ -362,7 +409,7 @@ jobs:
 
       - name: Publish static check report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-mingw64-cppcheck
           path: |
@@ -376,7 +423,7 @@ jobs:
 
       - name: Publish dist artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-mingw64-ucrt-dist
           path: dist/
@@ -416,9 +463,21 @@ jobs:
         shell: pwsh
         run: .\Build.ps1 utest -Config Release
 
+      - name: Verify downstream consumer install (find_package)
+        if: hashFiles('tests/consumer/CMakeLists.txt') != ''
+        shell: pwsh
+        run: |
+          $installPrefix = Join-Path $env:RUNNER_TEMP "foundation-install"
+          $consumerBuild = Join-Path $env:RUNNER_TEMP "consumer-build"
+          cmake --install build/msvc-latest-x64 --config Release --prefix $installPrefix
+          cmake -S tests/consumer -B $consumerBuild -DCMAKE_PREFIX_PATH="$installPrefix"
+          cmake --build $consumerBuild --config Release --parallel
+          $exe = Get-ChildItem -Path $consumerBuild -Recurse -Filter "consumer_test.exe" | Select-Object -First 1
+          & $exe.FullName
+
       - name: Publish unit test log
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-msvc-latest-x86_64-utest
           path: |
@@ -432,7 +491,7 @@ jobs:
 
       - name: Publish static check report
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-msvc-latest-x86_64-cppcheck
           path: |
@@ -446,7 +505,7 @@ jobs:
 
       - name: Publish dist artifact
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.project-name }}-msvc-latest-dist
           path: dist/
