@@ -47,6 +47,7 @@ jobs:
   debian-gcc:
     name: Debian Trixie (GCC + Quality + Docs)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: debian:trixie
     env:
@@ -165,6 +166,7 @@ jobs:
   debian-clang:
     name: Debian Trixie (Clang Release)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: debian:trixie
     env:
@@ -201,6 +203,7 @@ jobs:
     if: inputs.enable-sanitizers
     name: Debian Trixie (ASan + UBSan)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: debian:trixie
     env:
@@ -227,6 +230,7 @@ jobs:
     if: inputs.enable-sanitizers
     name: Debian Trixie (TSan)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: debian:trixie
       options: --security-opt seccomp=unconfined
@@ -254,6 +258,7 @@ jobs:
     if: inputs.enable-arm64
     name: Cross-build Raspberry Pi (linux-aarch64-trixie)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     container:
       image: debian:trixie
     env:
@@ -326,6 +331,7 @@ jobs:
   windows-mingw64:
     name: Windows MinGW64 UCRT64 (Clang)
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       BUILD_TARGET: mingw64
       BUILD_CONFIG: Release
@@ -431,6 +437,7 @@ jobs:
   windows-msvc:
     name: Windows MSVC Latest (x86_64)
     runs-on: windows-latest
+    timeout-minutes: 25
     env:
       BUILD_TARGET: msvc-latest-x86_64
       BUILD_CONFIG: Release
@@ -467,9 +474,10 @@ jobs:
         if: hashFiles('tests/consumer/CMakeLists.txt') != ''
         shell: pwsh
         run: |
+          $buildDir = (Get-ChildItem -Path "build" -Directory -Filter "msvc*-x64" | Select-Object -First 1).FullName
           $installPrefix = Join-Path $env:RUNNER_TEMP "foundation-install"
           $consumerBuild = Join-Path $env:RUNNER_TEMP "consumer-build"
-          cmake --install build/msvc-latest-x64 --config Release --prefix $installPrefix
+          cmake --install $buildDir --config Release --prefix $installPrefix
           cmake -S tests/consumer -B $consumerBuild -DCMAKE_PREFIX_PATH="$installPrefix"
           cmake --build $consumerBuild --config Release --parallel
           $exe = Get-ChildItem -Path $consumerBuild -Recurse -Filter "consumer_test.exe" | Select-Object -First 1
