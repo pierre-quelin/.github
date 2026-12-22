@@ -62,7 +62,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential ca-certificates clang clang-format clang-tidy cmake cppcheck \
+            build-essential ca-certificates cmake cppcheck \
             doxygen gcovr git graphviz pkg-config python3 python3-pip python3-xmlschema valgrind \
             ${{ inputs.debian-apt-packages }}
 
@@ -95,23 +95,6 @@ jobs:
           path: |
             build/linux-gcc-release/*_utests.log
             build/linux-gcc-release/*_utests-summary.md
-          if-no-files-found: warn
-
-      - name: Run unit tests with coverage
-        if: inputs.enable-coverage
-        shell: bash
-        run: ./Build.sh coverage
-
-      - name: Publish coverage report
-        if: always() && inputs.enable-coverage
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-trixie-coverage
-          path: |
-            build-cov/coverage.html
-            build-cov/coverage.*.html
-            build-cov/coverage.css
-            build-cov/coverage.xml
           if-no-files-found: warn
 
       - name: Run static checks
@@ -164,7 +147,7 @@ jobs:
           path: dist/
 
   debian-clang:
-    name: Debian Trixie (Clang Release)
+    name: Debian Trixie (Clang + LLVM Coverage + Tidy + Fuzz)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
@@ -181,7 +164,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config clang lld cmake make ca-certificates git python3 python3-xmlschema \
+            pkg-config clang clang-tidy lld llvm cmake make ca-certificates gcovr git python3 python3-xmlschema \
             ${{ inputs.debian-apt-packages }}
 
       - name: Fetch, build, and test with Clang
@@ -198,6 +181,24 @@ jobs:
             -DCMAKE_PREFIX_PATH=/tmp/foundation-install
           cmake --build /tmp/consumer-build --parallel "$(nproc)"
           /tmp/consumer-build/consumer_test
+
+      - name: Run unit tests with LLVM coverage
+        if: inputs.enable-coverage
+        shell: bash
+        run: ./Build.sh --preset linux-clang-coverage coverage
+
+      - name: Publish LLVM coverage report
+        if: always() && inputs.enable-coverage
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-clang-coverage
+          path: |
+            build-cov/coverage.lcov
+            build-cov/coverage.html
+            build-cov/coverage.*.html
+            build-cov/coverage.css
+            build-cov/coverage.xml
+          if-no-files-found: warn
 
   debian-asan-ubsan:
     if: inputs.enable-sanitizers
