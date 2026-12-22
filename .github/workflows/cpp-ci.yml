@@ -688,6 +688,9 @@ jobs:
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
           New-Item -ItemType Directory -Force -Path build/msvc-latest-x64-asan/Testing/Temporary | Out-Null
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vcBin = Get-ChildItem -Path (& $vswhere -latest -property installationPath) -Filter "clang_rt.asan_dynamic-x86_64.dll" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty DirectoryName
+          if ($vcBin) { $env:PATH = "$vcBin;$env:PATH" }
           $env:PATH = "$PWD\dist\msvc-latest-x86_64;$env:PATH"
           $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
           $out = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.log"
@@ -705,6 +708,7 @@ jobs:
             if (Test-Path $err) { Get-Content $err -Tail 40 }
             exit 1
           }
+          Write-Host ("ExitCode: {0} (0x{1:X8})" -f $proc.ExitCode, ($proc.ExitCode -band 0xFFFFFFFF))
           Get-Content $out -Tail 40
           if (Test-Path $err) { Get-Content $err -Tail 40 }
           exit $proc.ExitCode
