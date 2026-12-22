@@ -598,44 +598,6 @@ jobs:
             dist/cppcheck-result.xml
           if-no-files-found: warn
 
-      - name: Run MSVC Code Analysis (/analyze)
-        if: inputs.enable-sanitizers
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path build-msvc-analyze | Out-Null
-          cmake --preset msvc-latest-x64-analyze
-          cmake --build --preset msvc-latest-x64-analyze --parallel 2>&1 | Tee-Object -FilePath build-msvc-analyze/msvc-analyze.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Publish MSVC Code Analysis report
-        if: always() && inputs.enable-sanitizers
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-analyze
-          path: build-msvc-analyze/msvc-analyze.log
-          if-no-files-found: warn
-
-      - name: Run unit tests (MSVC ASan)
-        if: inputs.enable-sanitizers
-        shell: pwsh
-        env:
-          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
-        run: |
-          cmake --preset msvc-latest-x64-asan
-          cmake --build --preset msvc-latest-x64-asan --parallel
-          ctest --preset msvc-latest-x64-asan
-
-      - name: Publish MSVC ASan test report
-        if: always() && inputs.enable-sanitizers
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
-          path: |
-            build/msvc-latest-x64-asan/*_utests.log
-            build/msvc-latest-x64-asan/*_utests-summary.md
-            build/msvc-latest-x64-asan/Testing/Temporary/LastTest.log
-          if-no-files-found: warn
-
       - name: Generate documentation
         shell: pwsh
         run: .\Build.ps1 doc
@@ -646,3 +608,90 @@ jobs:
         with:
           name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-dist
           path: dist/
+
+  windows-msvc-analyze:
+    if: inputs.enable-sanitizers
+    name: Windows MSVC Latest (x86_64 /analyze)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      BUILD_TARGET: msvc-latest-x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+
+      - name: Fetch dependencies
+        shell: pwsh
+        run: .\Build.ps1 fetch
+
+      - name: Run static checks (MSVC /analyze)
+        shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-analyze
+        run: |
+          New-Item -ItemType Directory -Force -Path build-msvc-analyze | Out-Null
+          cmake --preset msvc-latest-x64-analyze
+          cmake --build --preset msvc-latest-x64-analyze --parallel 2>&1 | Tee-Object -FilePath build-msvc-analyze/msvc-analyze.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish MSVC Code Analysis report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-analyze
+          path: build-msvc-analyze/msvc-analyze.log
+          if-no-files-found: warn
+
+  windows-msvc-asan:
+    if: inputs.enable-sanitizers
+    name: Windows MSVC Latest (x86_64 ASan)
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      BUILD_TARGET: msvc-latest-x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          if (Test-Path tools\requirements.txt) { python -m pip install -r tools\requirements.txt }
+
+      - name: Fetch dependencies
+        shell: pwsh
+        run: .\Build.ps1 fetch
+
+      - name: Fetch, build, and test (MSVC ASan)
+        shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
+        run: |
+          cmake --preset msvc-latest-x64-asan
+          cmake --build --preset msvc-latest-x64-asan --parallel
+          ctest --preset msvc-latest-x64-asan
+
+      - name: Publish MSVC ASan test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
+          path: build/msvc-latest-x64-asan/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
