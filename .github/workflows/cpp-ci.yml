@@ -216,6 +216,14 @@ jobs:
           path: build-check/clang-tidy.txt
           if-no-files-found: warn
 
+      - name: Summarize clang-tidy report
+        if: always() && hashFiles('tools/ClangTidySummary.py') != ''
+        shell: bash
+        env:
+          CMAKE_PRESET: linux-clang-release
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-tidy
+        run: python3 -B tools/ClangTidySummary.py --log build-check/clang-tidy.txt --github-summary
+
       - name: Run unit tests with LLVM coverage
         if: inputs.enable-coverage
         shell: bash
@@ -256,6 +264,14 @@ jobs:
           name: ${{ inputs.project-name }}-trixie-clang-fuzz
           path: build-fuzz/reports/
           if-no-files-found: warn
+
+      - name: Summarize libFuzzer smoke tests
+        if: always() && hashFiles('tools/FuzzSummary.py') != ''
+        shell: bash
+        env:
+          CMAKE_PRESET: linux-clang-fuzz
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-fuzz
+        run: python3 -B tools/FuzzSummary.py --report-dir build-fuzz/reports --github-summary
 
   debian-asan-ubsan:
     if: inputs.enable-sanitizers
@@ -643,7 +659,12 @@ jobs:
           New-Item -ItemType Directory -Force -Path build-msvc-analyze | Out-Null
           cmake --preset msvc-latest-x64-analyze
           cmake --build --preset msvc-latest-x64-analyze --parallel 2>&1 | Tee-Object -FilePath build-msvc-analyze/msvc-analyze.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $buildExit = $LASTEXITCODE
+          if (Test-Path tools\MsvcAnalyzeSummary.py) {
+            $env:CMAKE_PRESET = "msvc-latest-x64-analyze"
+            python -B tools\MsvcAnalyzeSummary.py --log build-msvc-analyze/msvc-analyze.log --github-summary
+          }
+          if ($buildExit -ne 0) { exit $buildExit }
 
       - name: Publish MSVC Code Analysis report
         if: always()
@@ -705,6 +726,10 @@ jobs:
           if (-not $proc.WaitForExit(120000)) {
             Stop-Process -Id $proc.Id -Force
             exit 124
+          }
+          if (Test-Path tools\UTestSummary.py) {
+            $env:CMAKE_PRESET = "msvc-latest-x64-asan"
+            python -B tools\UTestSummary.py --log $out --target msvc-latest-x64-asan --artifact-name $env:CI_ARTIFACT_NAME --exit-code $proc.ExitCode --github-summary
           }
           exit $proc.ExitCode
 
