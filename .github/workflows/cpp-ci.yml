@@ -576,6 +576,42 @@ jobs:
             dist/cppcheck-result.xml
           if-no-files-found: warn
 
+      - name: Run MSVC Code Analysis (/analyze)
+        if: inputs.enable-sanitizers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build-msvc-analyze | Out-Null
+          cmake --preset msvc-latest-x64-analyze
+          cmake --build --preset msvc-latest-x64-analyze --parallel 2>&1 | Tee-Object -FilePath build-msvc-analyze/msvc-analyze.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Publish MSVC Code Analysis report
+        if: always() && inputs.enable-sanitizers
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-analyze
+          path: build-msvc-analyze/msvc-analyze.log
+          if-no-files-found: warn
+
+      - name: Run unit tests (MSVC ASan)
+        if: inputs.enable-sanitizers
+        shell: pwsh
+        run: |
+          cmake --preset msvc-latest-x64-asan
+          cmake --build --preset msvc-latest-x64-asan --parallel
+          ctest --preset msvc-latest-x64-asan
+
+      - name: Publish MSVC ASan test report
+        if: always() && inputs.enable-sanitizers
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
+          path: |
+            build/msvc-latest-x64-asan/*_utests.log
+            build/msvc-latest-x64-asan/*_utests-summary.md
+            build/msvc-latest-x64-asan/Testing/Temporary/LastTest.log
+          if-no-files-found: warn
+
       - name: Generate documentation
         shell: pwsh
         run: .\Build.ps1 doc
