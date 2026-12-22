@@ -39,7 +39,7 @@ permissions:
 
 jobs:
   package-linux-x64:
-    name: Package Linux x64 (GCC)
+    name: Package Linux x64 (Clang)
     runs-on: ubuntu-latest
     timeout-minutes: 35
     container:
@@ -56,17 +56,17 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            build-essential ca-certificates cmake dpkg-dev git pkg-config \
+            ca-certificates clang cmake dpkg-dev git lld make pkg-config \
             python3 python3-xmlschema ${{ inputs.debian-apt-packages }}
 
       - name: Build, test, and package
         shell: bash
         run: |
-          ./Build.sh --preset linux-gcc-release all
-          ./Build.sh --preset linux-gcc-release utest
-          cpack --preset linux-gcc-release
+          ./Build.sh --preset linux-clang-release all
+          ./Build.sh --preset linux-clang-release utest
+          cpack --preset linux-clang-release
           mkdir -p release-assets
-          cp build/linux-gcc-release/*.tar.gz build/linux-gcc-release/*.deb release-assets/
+          cp build/linux-clang-release/*.tar.gz build/linux-clang-release/*.deb release-assets/
 
       - name: Upload release assets
         uses: actions/upload-artifact@v7
