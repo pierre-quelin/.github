@@ -709,29 +709,14 @@ jobs:
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
           New-Item -ItemType Directory -Force -Path build/msvc-latest-x64-asan/Testing/Temporary | Out-Null
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsInstall = & $vswhere -latest -products * -prerelease -property installationPath
-          $asanDir = Get-ChildItem -Path "$vsInstall\VC\Tools\MSVC" -Filter "clang_rt.asan_dynamic-x86_64.dll" -Recurse |
-            Where-Object { $_.DirectoryName -like "*\Hostx64\x64" } |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1 -ExpandProperty DirectoryName
-          $env:PATH = "$asanDir;C:\Program Files\OpenSSL\bin;$PWD\lib\mcp2221a_hid\deps\libusb-1.0.30\VS2025\MS64\dll;$PWD\dist\msvc-latest-x86_64;$env:PATH"
-          $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
           $out = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.log"
-          $proc = Start-Process -FilePath $exe `
-            -ArgumentList "--color_output=no" `
-            -WorkingDirectory "$PWD\build\msvc-latest-x64-asan\tests" `
-            -RedirectStandardOutput $out `
-            -PassThru -NoNewWindow
-          if (-not $proc.WaitForExit(120000)) {
-            Stop-Process -Id $proc.Id -Force
-            exit 124
-          }
+          ctest --preset msvc-latest-x64-asan --timeout 120 --output-on-failure 2>&1 | Tee-Object -FilePath $out
+          $testExit = $LASTEXITCODE
           if (Test-Path tools\UTestSummary.py) {
             $env:CMAKE_PRESET = "msvc-latest-x64-asan"
-            python -B tools\UTestSummary.py --log $out --target msvc-latest-x64-asan --artifact-name $env:CI_ARTIFACT_NAME --exit-code $proc.ExitCode --github-summary
+            python -B tools\UTestSummary.py --log $out --target msvc-latest-x64-asan --artifact-name $env:CI_ARTIFACT_NAME --exit-code $testExit --github-summary
           }
-          exit $proc.ExitCode
+          exit $testExit
 
       - name: Publish MSVC ASan test report
         if: always()
