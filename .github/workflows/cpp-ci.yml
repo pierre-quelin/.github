@@ -78,6 +78,16 @@ jobs:
         shell: bash
         run: ./Build.sh --preset linux-gcc-release utest
 
+      - name: Publish unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-gcc-utest
+          path: |
+            build/linux-gcc-release/*_utests.log
+            build/linux-gcc-release/*_utests-summary.md
+          if-no-files-found: warn
+
       - name: Verify downstream consumer install (find_package)
         if: hashFiles('tests/consumer/CMakeLists.txt') != ''
         shell: bash
@@ -87,16 +97,6 @@ jobs:
           cmake --build /tmp/consumer-build --parallel "$(nproc)"
           /tmp/consumer-build/consumer_test
 
-      - name: Publish unit test report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-trixie-utest
-          path: |
-            build/linux-gcc-release/*_utests.log
-            build/linux-gcc-release/*_utests-summary.md
-          if-no-files-found: warn
-
       - name: Run static checks
         shell: bash
         run: ./Build.sh --preset linux-gcc-release check
@@ -105,7 +105,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-trixie-cppcheck
+          name: ${{ inputs.project-name }}-trixie-gcc-cppcheck
           path: |
             build-check/
             dist/cppcheck-result.xml
@@ -127,7 +127,7 @@ jobs:
         if: always() && inputs.enable-perf
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-trixie-perf
+          name: ${{ inputs.project-name }}-trixie-gcc-perf
           path: |
             build-perf/bench-summary.md
             build-perf/callgrind-report.txt
@@ -143,7 +143,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-trixie-dist
+          name: ${{ inputs.project-name }}-trixie-gcc-dist
           path: dist/
 
   debian-clang:
@@ -164,12 +164,26 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config clang clang-tidy libclang-rt-dev lld llvm cmake make ca-certificates gcovr git python3 python3-xmlschema \
+            pkg-config clang clang-tidy cppcheck libclang-rt-dev lld llvm cmake make ca-certificates gcovr git python3 python3-xmlschema \
             ${{ inputs.debian-apt-packages }}
 
-      - name: Fetch, build, and test with Clang
+      - name: Fetch and compile
         shell: bash
-        run: ./Build.sh --preset linux-clang-release fetch gen utest
+        run: ./Build.sh --preset linux-clang-release fetch gen
+
+      - name: Run unit tests
+        shell: bash
+        run: ./Build.sh --preset linux-clang-release utest
+
+      - name: Publish unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-clang-utest
+          path: |
+            build/linux-clang-release/*_utests.log
+            build/linux-clang-release/*_utests-summary.md
+          if-no-files-found: warn
 
       - name: Verify downstream consumer install (find_package)
         if: hashFiles('tests/consumer/CMakeLists.txt') != ''
@@ -181,6 +195,18 @@ jobs:
             -DCMAKE_PREFIX_PATH=/tmp/foundation-install
           cmake --build /tmp/consumer-build --parallel "$(nproc)"
           /tmp/consumer-build/consumer_test
+
+      - name: Run static checks (clang-tidy)
+        shell: bash
+        run: ./Build.sh --preset linux-clang-release check
+
+      - name: Publish clang-tidy report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-clang-tidy
+          path: build-check/clang-tidy.txt
+          if-no-files-found: warn
 
       - name: Run unit tests with LLVM coverage
         if: inputs.enable-coverage
@@ -201,9 +227,30 @@ jobs:
             build-cov/coverage.xml
           if-no-files-found: warn
 
+      - name: Run libFuzzer smoke tests
+        if: hashFiles('tests/fuzz/CMakeLists.txt') != ''
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake --preset linux-clang-fuzz
+          cmake --build --preset linux-clang-fuzz --target fuzz_json fuzz_config fuzz_smd_parser --parallel "$(nproc)"
+          mkdir -p build-fuzz/reports
+          ./build-fuzz/tests/fuzz/fuzz_json -max_total_time=5 -artifact_prefix=build-fuzz/reports/fuzz_json- 2>&1 | tee build-fuzz/reports/fuzz_json.log
+          ./build-fuzz/tests/fuzz/fuzz_config -max_total_time=5 -artifact_prefix=build-fuzz/reports/fuzz_config- 2>&1 | tee build-fuzz/reports/fuzz_config.log
+          ./build-fuzz/tests/fuzz/fuzz_smd_parser -max_total_time=5 -artifact_prefix=build-fuzz/reports/fuzz_smd_parser- 2>&1 | tee build-fuzz/reports/fuzz_smd_parser.log
+
+      - name: Publish libFuzzer report
+        if: always() && hashFiles('tests/fuzz/CMakeLists.txt') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-clang-fuzz
+          path: build-fuzz/reports/
+          if-no-files-found: warn
+
   debian-asan-ubsan:
     if: inputs.enable-sanitizers
     name: Debian Trixie (ASan + UBSan)
+
     runs-on: ubuntu-latest
     timeout-minutes: 25
     container:
@@ -227,6 +274,16 @@ jobs:
       - name: Fetch, build, and test (ASan + UBSan)
         shell: bash
         run: ./Build.sh --preset linux-gcc-asan fetch gen utest
+
+      - name: Publish ASan+UBSan test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-gcc-asan-ubsan
+          path: |
+            build/linux-gcc-asan/*_utests.log
+            build/linux-gcc-asan/*_utests-summary.md
+          if-no-files-found: warn
 
   debian-tsan:
     if: inputs.enable-sanitizers
@@ -255,6 +312,16 @@ jobs:
       - name: Fetch, build, and test (TSan)
         shell: bash
         run: setarch x86_64 -R ./Build.sh --preset linux-gcc-tsan fetch gen utest
+
+      - name: Publish TSan test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-trixie-gcc-tsan
+          path: |
+            build/linux-gcc-tsan/*_utests.log
+            build/linux-gcc-tsan/*_utests-summary.md
+          if-no-files-found: warn
 
   debian-aarch64:
     if: inputs.enable-arm64
@@ -327,7 +394,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-trixie-aarch64-dist
+          name: ${{ inputs.project-name }}-trixie-aarch64-gcc-dist
           path: dist/linux-aarch64-trixie/
 
   windows-mingw64:
@@ -390,6 +457,16 @@ jobs:
         shell: pwsh
         run: .\Build.ps1 utest -Preset mingw64-release
 
+      - name: Publish unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-mingw64-ucrt-clang-utest
+          path: |
+            build/mingw64-release/*_utests.log
+            build/mingw64-release/*_utests-summary.md
+          if-no-files-found: warn
+
       - name: Verify downstream consumer install (find_package)
         if: hashFiles('tests/consumer/CMakeLists.txt') != ''
         shell: pwsh
@@ -401,16 +478,6 @@ jobs:
           cmake --build $consumerBuild --parallel
           & (Join-Path $consumerBuild "consumer_test.exe")
 
-      - name: Publish unit test log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-mingw64-utest
-          path: |
-            build/mingw64-release/*_utests.log
-            build/mingw64-release/*_utests-summary.md
-          if-no-files-found: warn
-
       - name: Run static checks
         shell: pwsh
         run: .\Build.ps1 check -Preset mingw64-release
@@ -419,7 +486,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-mingw64-cppcheck
+          name: ${{ inputs.project-name }}-mingw64-ucrt-clang-cppcheck
           path: |
             build-check/
             dist/cppcheck-result.xml
@@ -433,7 +500,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-mingw64-ucrt-dist
+          name: ${{ inputs.project-name }}-mingw64-ucrt-clang-dist
           path: dist/
 
   windows-msvc:
@@ -472,6 +539,16 @@ jobs:
         shell: pwsh
         run: .\Build.ps1 utest -Config Release
 
+      - name: Publish unit test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-utest
+          path: |
+            build/*/*_utests.log
+            build/*/*_utests-summary.md
+          if-no-files-found: warn
+
       - name: Verify downstream consumer install (find_package)
         if: hashFiles('tests/consumer/CMakeLists.txt') != ''
         shell: pwsh
@@ -485,16 +562,6 @@ jobs:
           $exe = Get-ChildItem -Path $consumerBuild -Recurse -Filter "consumer_test.exe" | Select-Object -First 1
           & $exe.FullName
 
-      - name: Publish unit test log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ inputs.project-name }}-msvc-latest-x86_64-utest
-          path: |
-            build/*/*_utests.log
-            build/*/*_utests-summary.md
-          if-no-files-found: warn
-
       - name: Run static checks
         shell: pwsh
         run: .\Build.ps1 check -Config Release
@@ -503,7 +570,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-msvc-latest-x86_64-cppcheck
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-cppcheck
           path: |
             build-check/
             dist/cppcheck-result.xml
@@ -517,5 +584,5 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.project-name }}-msvc-latest-dist
+          name: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-dist
           path: dist/
