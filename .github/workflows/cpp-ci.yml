@@ -164,7 +164,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            pkg-config clang clang-tidy lld llvm cmake make ca-certificates gcovr git python3 python3-xmlschema \
+            pkg-config clang clang-tidy libclang-rt-dev lld llvm cmake make ca-certificates gcovr git python3 python3-xmlschema \
             ${{ inputs.debian-apt-packages }}
 
       - name: Fetch, build, and test with Clang
