@@ -687,7 +687,27 @@ jobs:
         run: |
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
-          ctest --preset msvc-latest-x64-asan --timeout 180 --verbose
+          New-Item -ItemType Directory -Force -Path build/msvc-latest-x64-asan/Testing/Temporary | Out-Null
+          $env:PATH = "$PWD\dist\msvc-latest-x86_64;$env:PATH"
+          $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
+          $out = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.log"
+          $err = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.err.log"
+          $proc = Start-Process -FilePath $exe `
+            -ArgumentList "--log_level=test_suite --color_output=no" `
+            -WorkingDirectory "$PWD\build\msvc-latest-x64-asan\tests" `
+            -RedirectStandardOutput $out `
+            -RedirectStandardError $err `
+            -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(120000)) {
+            Stop-Process -Id $proc.Id -Force
+            Write-Host "::error::foundation_utests timed out after 120s"
+            Get-Content $out -Tail 40
+            if (Test-Path $err) { Get-Content $err -Tail 40 }
+            exit 1
+          }
+          Get-Content $out -Tail 40
+          if (Test-Path $err) { Get-Content $err -Tail 40 }
+          exit $proc.ExitCode
 
       - name: Publish MSVC ASan test report
         if: always()
