@@ -56,7 +56,7 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates clang cmake dpkg-dev git lld make pkg-config \
+            ca-certificates clang cmake dpkg-dev file git lld make pkg-config \
             python3 python3-xmlschema ${{ inputs.debian-apt-packages }}
 
       - name: Build, test, and package
@@ -94,7 +94,7 @@ jobs:
           dpkg --add-architecture arm64
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            ca-certificates cmake dpkg-dev g++ g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            ca-certificates cmake dpkg-dev file g++ g++-aarch64-linux-gnu gcc-aarch64-linux-gnu \
             git make pkg-config python3 python3-xmlschema \
             ${{ inputs.debian-apt-packages }} ${{ inputs.debian-arm64-apt-packages }}
 
