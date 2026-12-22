@@ -76,6 +76,8 @@ jobs:
 
       - name: Run unit tests
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-gcc-utest
         run: ./Build.sh --preset linux-gcc-release utest
 
       - name: Publish unit test report
@@ -99,6 +101,8 @@ jobs:
 
       - name: Run static checks
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-gcc-cppcheck
         run: ./Build.sh --preset linux-gcc-release check
 
       - name: Publish static check report
@@ -173,6 +177,8 @@ jobs:
 
       - name: Run unit tests
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-utest
         run: ./Build.sh --preset linux-clang-release utest
 
       - name: Publish unit test report
@@ -198,6 +204,8 @@ jobs:
 
       - name: Run static checks (clang-tidy)
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-tidy
         run: ./Build.sh --preset linux-clang-release check
 
       - name: Publish clang-tidy report
@@ -211,6 +219,8 @@ jobs:
       - name: Run unit tests with LLVM coverage
         if: inputs.enable-coverage
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-coverage
         run: ./Build.sh --preset linux-clang-coverage coverage
 
       - name: Publish LLVM coverage report
@@ -273,6 +283,8 @@ jobs:
 
       - name: Fetch, build, and test (ASan + UBSan)
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-gcc-asan-ubsan
         run: ./Build.sh --preset linux-gcc-asan fetch gen utest
 
       - name: Publish ASan+UBSan test report
@@ -311,6 +323,8 @@ jobs:
 
       - name: Fetch, build, and test (TSan)
         shell: bash
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-gcc-tsan
         run: setarch x86_64 -R ./Build.sh --preset linux-gcc-tsan fetch gen utest
 
       - name: Publish TSan test report
@@ -455,6 +469,8 @@ jobs:
 
       - name: Run unit tests
         shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-mingw64-ucrt-clang-utest
         run: .\Build.ps1 utest -Preset mingw64-release
 
       - name: Publish unit test report
@@ -480,6 +496,8 @@ jobs:
 
       - name: Run static checks
         shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-mingw64-ucrt-clang-cppcheck
         run: .\Build.ps1 check -Preset mingw64-release
 
       - name: Publish static check report
@@ -537,6 +555,8 @@ jobs:
 
       - name: Run unit tests
         shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-utest
         run: .\Build.ps1 utest -Config Release
 
       - name: Publish unit test report
@@ -564,6 +584,8 @@ jobs:
 
       - name: Run static checks
         shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-cppcheck
         run: .\Build.ps1 check -Config Release
 
       - name: Publish static check report
@@ -596,6 +618,8 @@ jobs:
       - name: Run unit tests (MSVC ASan)
         if: inputs.enable-sanitizers
         shell: pwsh
+        env:
+          CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
         run: |
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
