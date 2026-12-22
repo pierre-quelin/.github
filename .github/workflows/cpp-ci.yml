@@ -688,19 +688,14 @@ jobs:
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
           New-Item -ItemType Directory -Force -Path build/msvc-latest-x64-asan/Testing/Temporary | Out-Null
-          $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vcTools = & $vswhere -latest -products * -prerelease -property installationPath
-          $dumpbin = Get-ChildItem -Path "$vcTools\VC\Tools\MSVC" -Filter "dumpbin.exe" -Recurse |
-            Where-Object { $_.DirectoryName -like "*\Hostx64\x64" } | Select-Object -First 1
-          $env:PATH = "$($dumpbin.DirectoryName);$PWD\dist\msvc-latest-x86_64;$env:PATH"
-          & $dumpbin.FullName /DEPENDENTS $exe |
-            Where-Object { $_ -match '^\s+\S+\.dll\s*$' } |
-            ForEach-Object {
-              $dll = $_.Trim()
-              $hit = Get-Command $dll -ErrorAction SilentlyContinue
-              Write-Host ("{0} -> {1}" -f $dll, $(if ($hit) { $hit.Source } else { "MISSING" }))
-            }
+          $vsInstall = & $vswhere -latest -products * -prerelease -property installationPath
+          $asanDir = Get-ChildItem -Path "$vsInstall\VC\Tools\MSVC" -Filter "clang_rt.asan_dynamic-x86_64.dll" -Recurse |
+            Where-Object { $_.DirectoryName -like "*\Hostx64\x64" } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1 -ExpandProperty DirectoryName
+          $env:PATH = "$asanDir;C:\Program Files\OpenSSL\bin;$PWD\lib\mcp2221a_hid\deps\libusb-1.0.30\VS2025\MS64\dll;$PWD\dist\msvc-latest-x86_64;$env:PATH"
+          $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
           $out = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.log"
           $err = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.err.log"
           $proc = Start-Process -FilePath $exe `
