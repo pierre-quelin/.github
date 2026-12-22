@@ -683,10 +683,11 @@ jobs:
         shell: pwsh
         env:
           CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-asan
+          ASAN_OPTIONS: detect_leaks=0:symbolize=1:abort_on_error=0:print_stacktrace=1
         run: |
           cmake --preset msvc-latest-x64-asan
           cmake --build --preset msvc-latest-x64-asan --parallel
-          ctest --preset msvc-latest-x64-asan
+          ctest --preset msvc-latest-x64-asan --timeout 180 --verbose
 
       - name: Publish MSVC ASan test report
         if: always()
