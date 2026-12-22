@@ -194,6 +194,7 @@ jobs:
           name: ${{ inputs.project-name }}-trixie-clang-coverage
           path: |
             build-cov/coverage.lcov
+            build-cov/html/
             build-cov/coverage.html
             build-cov/coverage.*.html
             build-cov/coverage.css
