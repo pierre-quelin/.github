@@ -1,0 +1,80 @@
+name: Reusable Security Checks
+
+on:
+  workflow_call:
+    inputs:
+      debian-apt-packages:
+        description: 'Extra Debian apt packages needed to build c-cpp for CodeQL'
+        required: false
+        type: string
+        default: 'libusb-1.0-0-dev'
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ['actions', 'c-cpp']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install C++ build dependencies
+        if: matrix.language == 'c-cpp'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config python3 python3-xmlschema \
+            ${{ inputs.debian-apt-packages }}
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+          build-mode: ${{ matrix.language == 'c-cpp' && 'manual' || 'none' }}
+
+      - name: Build C++ targets for CodeQL
+        if: matrix.language == 'c-cpp'
+        shell: bash
+        env:
+          BUILD_TARGET: linux-x86_64-trixie
+          BUILD_CONFIG: Release
+        run: ./Build.sh --preset linux-gcc-release fetch gen
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:${{ matrix.language }}'
+
+  osv:
+    name: OSV-Scanner (dependencies & vendored C/C++)
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.8.0
+    with:
+      scan-args: |-
+        --recursive
+        ./
+
+  gitleaks:
+    name: Gitleaks (secret scanning)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
