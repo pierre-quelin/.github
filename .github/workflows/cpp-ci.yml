@@ -153,7 +153,7 @@ jobs:
   debian-clang:
     name: Debian Trixie (Clang + LLVM Coverage + Tidy + Fuzz)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     container:
       image: debian:trixie
     env:
@@ -613,7 +613,7 @@ jobs:
     if: inputs.enable-sanitizers
     name: Windows MSVC Latest (x86_64 /analyze)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       BUILD_TARGET: msvc-latest-x86_64
     steps:
@@ -657,7 +657,7 @@ jobs:
     if: inputs.enable-sanitizers
     name: Windows MSVC Latest (x86_64 ASan)
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       BUILD_TARGET: msvc-latest-x86_64
     steps:
