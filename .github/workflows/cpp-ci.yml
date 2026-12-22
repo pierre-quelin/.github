@@ -697,23 +697,15 @@ jobs:
           $env:PATH = "$asanDir;C:\Program Files\OpenSSL\bin;$PWD\lib\mcp2221a_hid\deps\libusb-1.0.30\VS2025\MS64\dll;$PWD\dist\msvc-latest-x86_64;$env:PATH"
           $exe = "$PWD\build\msvc-latest-x64-asan\tests\RelWithDebInfo\foundation_utests.exe"
           $out = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.log"
-          $err = "$PWD\build\msvc-latest-x64-asan\Testing\Temporary\LastTest.err.log"
           $proc = Start-Process -FilePath $exe `
-            -ArgumentList "--log_level=test_suite --color_output=no" `
+            -ArgumentList "--color_output=no" `
             -WorkingDirectory "$PWD\build\msvc-latest-x64-asan\tests" `
             -RedirectStandardOutput $out `
-            -RedirectStandardError $err `
             -PassThru -NoNewWindow
           if (-not $proc.WaitForExit(120000)) {
             Stop-Process -Id $proc.Id -Force
-            Write-Host "::error::foundation_utests timed out after 120s"
-            Get-Content $out -Tail 40
-            if (Test-Path $err) { Get-Content $err -Tail 40 }
-            exit 1
+            exit 124
           }
-          Write-Host ("ExitCode: {0} (0x{1:X8})" -f $proc.ExitCode, ($proc.ExitCode -band 0xFFFFFFFF))
-          Get-Content $out -Tail 40
-          if (Test-Path $err) { Get-Content $err -Tail 40 }
           exit $proc.ExitCode
 
       - name: Publish MSVC ASan test report
