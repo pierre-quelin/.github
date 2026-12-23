@@ -120,7 +120,7 @@ jobs:
           fi
           cmake --preset linux-aarch64-release "${EXTRA_ARGS[@]}"
           cmake --build --preset linux-aarch64-release --parallel "$(nproc)"
-          cpack --preset linux-aarch64-release
+          cpack --preset linux-aarch64-release -D CPACK_DEBIAN_PACKAGE_SHLIBDEPS=OFF
           mkdir -p release-assets
           cp build/linux-aarch64-release/*.tar.gz build/linux-aarch64-release/*.deb release-assets/
 
@@ -219,6 +219,8 @@ jobs:
         run: |
           .\Build.ps1 all -Config Release
           .\Build.ps1 utest -Config Release
+          cmake --preset msvc-latest-x64
+          cmake --build --preset msvc-latest-x64 --config Release --parallel
           cpack --preset msvc-latest-x64-release
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item build\msvc*\*.zip release-assets\
