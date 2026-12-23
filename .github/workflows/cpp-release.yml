@@ -219,9 +219,16 @@ jobs:
         run: |
           .\Build.ps1 all -Config Release
           .\Build.ps1 utest -Config Release
-          cmake --preset msvc-latest-x64
-          cmake --build --preset msvc-latest-x64 --config Release --parallel
-          cpack --preset msvc-latest-x64-release
+          $cpackConfig = Get-ChildItem -Path build -Filter "CPackConfig.cmake" -Recurse |
+            Where-Object {
+              $_.DirectoryName -match 'msvc' -and
+              (Test-Path (Join-Path $_.DirectoryName "src\tools\statemachine_gen\Release\statemachine_gen.exe"))
+            } |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $cpackConfig) {
+            throw "CPackConfig.cmake not found under build\msvc* with Release outputs"
+          }
+          cpack --config $cpackConfig -C Release
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
           Copy-Item build\msvc*\*.zip release-assets\
 
