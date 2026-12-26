@@ -18,6 +18,26 @@ on:
         required: false
         type: boolean
         default: false
+      upload-zip:
+        description: "Upload downloadable HTML ZIP artifact"
+        required: false
+        type: boolean
+        default: true
+      artifact-name:
+        description: "Name of the downloadable ZIP artifact"
+        required: false
+        type: string
+        default: ""
+      retention-days:
+        description: "Retention period (days) for the downloadable ZIP artifact"
+        required: false
+        type: number
+        default: 30
+      pages-environment:
+        description: "GitHub Pages environment name in the caller repository"
+        required: false
+        type: string
+        default: "github-pages"
 
 permissions:
   contents: read
@@ -39,6 +59,14 @@ jobs:
       - name: Generate and validate documentation
         run: ${{ inputs.doc-command }}
 
+      - name: Upload downloadable HTML documentation
+        if: ${{ inputs.upload-zip }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-name != '' && inputs.artifact-name || format('{0}-docs-html', github.event.repository.name) }}
+          path: ${{ inputs.html-path }}
+          retention-days: ${{ inputs.retention-days }}
+
       - name: Upload Pages artifact
         if: ${{ inputs.deploy }}
         uses: actions/upload-pages-artifact@v3
@@ -50,7 +78,7 @@ jobs:
     needs: docs
     runs-on: ubuntu-latest
     environment:
-      name: github-pages
+      name: ${{ inputs.pages-environment }}
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
