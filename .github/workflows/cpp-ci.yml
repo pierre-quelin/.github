@@ -27,6 +27,11 @@ on:
         required: false
         type: boolean
         default: true
+      enable-android-arm64:
+        description: 'Enable Android NDK arm64-v8a cross-compilation job'
+        required: false
+        type: boolean
+        default: false
       enable-sanitizers:
         description: 'Enable ASan+UBSan and TSan jobs'
         required: false
@@ -426,6 +431,69 @@ jobs:
         with:
           name: ${{ inputs.project-name }}-trixie-aarch64-gcc-dist
           path: dist/linux-aarch64-trixie/
+
+  linux-android-arm64:
+    if: inputs.enable-android-arm64
+    name: Cross-build Android ARM64 (linux-android-arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BUILD_TARGET: linux-android-arm64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Verify Android NDK environment
+        shell: bash
+        run: |
+          test -n "${ANDROID_NDK_HOME}"
+          test -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
+          echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
+
+      - name: Fetch dependencies
+        shell: bash
+        run: ./Build.sh fetch
+
+      - name: Build host statemachine_gen tool if present
+        shell: bash
+        run: |
+          if [ -d src/tools/statemachine_gen ] || [ -d lib/Foundation/src/tools/statemachine_gen ]; then
+            BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
+            cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
+          fi
+
+      - name: Configure, build, and install Android ARM64
+        shell: bash
+        run: |
+          EXTRA_ARGS=()
+          if [ -x "$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen")
+          elif [ -x "$PWD/build/linux-gcc-release/lib/Foundation/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/lib/Foundation/src/tools/statemachine_gen/statemachine_gen")
+          fi
+          cmake --preset android-arm64 "${EXTRA_ARGS[@]}"
+          cmake --build --preset android-arm64 --parallel "$(nproc)"
+          cmake --install build/android-arm64
+
+      - name: Verify ARM64 ELF output and absence of bundled OpenSSL
+        shell: bash
+        run: |
+          READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          LIB_PATH=$(find build/android-arm64 -name 'libfoundation.a' | head -n 1)
+          test -n "${LIB_PATH}"
+          "${READELF}" -h "${LIB_PATH}" | grep -q 'AArch64'
+          if "${READELF}" -d build/android-arm64/tests/foundation_utests 2>/dev/null | grep -E 'lib(ssl|crypto)\.so' ; then
+            echo "ERROR: Unexpected dependency on libssl.so / libcrypto.so"
+            exit 1
+          fi
+
+      - name: Publish Android ARM64 artifact
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.project-name }}-android-arm64-dist
+          path: dist/linux-android-arm64/
 
   windows-mingw64:
     name: Windows MinGW64 UCRT64 (Clang)
