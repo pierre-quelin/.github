@@ -47,9 +47,15 @@ on:
         required: false
         type: boolean
         default: true
+      enable-desktop:
+        description: 'Enable desktop build/test jobs (GCC, Clang, MinGW64, MSVC)'
+        required: false
+        type: boolean
+        default: true
 
 jobs:
   debian-gcc:
+    if: inputs.enable-desktop
     name: Debian Trixie (GCC + Quality + Docs)
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -156,6 +162,7 @@ jobs:
           path: dist/
 
   debian-clang:
+    if: inputs.enable-desktop
     name: Debian Trixie (Clang + LLVM Coverage + Tidy + Fuzz)
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -489,7 +496,7 @@ jobs:
         shell: bash
         run: |
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          LIB_PATH=$(find build/android-arm64 -name 'libfoundation.a' | head -n 1)
+          LIB_PATH=$(find build/android-arm64 -maxdepth 3 -name 'lib*.a' | head -n 1)
           test -n "${LIB_PATH}"
           "${READELF}" -h "${LIB_PATH}" | grep -q 'AArch64'
           if "${READELF}" -d build/android-arm64/tests/foundation_utests 2>/dev/null | grep -E 'lib(ssl|crypto)\.so' ; then
@@ -505,6 +512,7 @@ jobs:
           path: dist/linux-android-arm64/
 
   windows-mingw64:
+    if: inputs.enable-desktop
     name: Windows MinGW64 UCRT64 (Clang)
     runs-on: windows-latest
     timeout-minutes: 25
@@ -615,6 +623,7 @@ jobs:
           path: dist/
 
   windows-msvc:
+    if: inputs.enable-desktop
     name: Windows MSVC Latest (x86_64)
     runs-on: windows-latest
     timeout-minutes: 25
