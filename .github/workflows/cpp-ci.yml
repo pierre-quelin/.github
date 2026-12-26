@@ -86,6 +86,7 @@ jobs:
         run: ./Build.sh --preset linux-gcc-release all
 
       - name: Run unit tests
+        if: hashFiles('tests/CMakeLists.txt') != ''
         shell: bash
         env:
           CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-gcc-utest
@@ -151,6 +152,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Generate documentation
+        if: hashFiles('Doxyfile') != ''
         shell: bash
         run: ./Build.sh doc
 
@@ -188,6 +190,7 @@ jobs:
         run: ./Build.sh --preset linux-clang-release fetch gen
 
       - name: Run unit tests
+        if: hashFiles('tests/CMakeLists.txt') != ''
         shell: bash
         env:
           CI_ARTIFACT_NAME: ${{ inputs.project-name }}-trixie-clang-utest
@@ -570,6 +573,7 @@ jobs:
         run: .\Build.ps1 all -Preset mingw64-release
 
       - name: Run unit tests
+        if: hashFiles('tests/CMakeLists.txt') != ''
         shell: pwsh
         env:
           CI_ARTIFACT_NAME: ${{ inputs.project-name }}-mingw64-ucrt-clang-utest
@@ -613,6 +617,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Generate documentation
+        if: hashFiles('Doxyfile') != ''
         shell: pwsh
         run: .\Build.ps1 doc
 
@@ -657,6 +662,7 @@ jobs:
         run: .\Build.ps1 all -Config Release
 
       - name: Run unit tests
+        if: hashFiles('tests/CMakeLists.txt') != ''
         shell: pwsh
         env:
           CI_ARTIFACT_NAME: ${{ inputs.project-name }}-msvc-latest-x86_64-msvc-utest
@@ -702,6 +708,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Generate documentation
+        if: hashFiles('Doxyfile') != ''
         shell: pwsh
         run: .\Build.ps1 doc
 
