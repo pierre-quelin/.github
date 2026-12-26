@@ -498,7 +498,8 @@ jobs:
           READELF="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           LIB_PATH=$(find build/android-arm64 -maxdepth 3 -name 'lib*.a' | head -n 1)
           test -n "${LIB_PATH}"
-          "${READELF}" -h "${LIB_PATH}" | grep -q 'AArch64'
+          HDR=$("${READELF}" -h "${LIB_PATH}")
+          grep -q 'AArch64' <<< "${HDR}"
           if "${READELF}" -d build/android-arm64/tests/foundation_utests 2>/dev/null | grep -E 'lib(ssl|crypto)\.so' ; then
             echo "ERROR: Unexpected dependency on libssl.so / libcrypto.so"
             exit 1
