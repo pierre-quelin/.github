@@ -451,6 +451,15 @@ jobs:
           test -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
           echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME}"
 
+      - name: Install Python dependencies
+        shell: bash
+        run: |
+          if [ -f tools/requirements.txt ]; then
+            python3 -m pip install --break-system-packages -r tools/requirements.txt
+          else
+            python3 -m pip install --break-system-packages xmlschema
+          fi
+
       - name: Fetch dependencies
         shell: bash
         run: ./Build.sh fetch
