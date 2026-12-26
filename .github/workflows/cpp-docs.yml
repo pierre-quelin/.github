@@ -1,0 +1,58 @@
+name: C++ Docs (Doxygen + GitHub Pages)
+
+on:
+  workflow_call:
+    inputs:
+      doc-command:
+        description: "Command used to generate documentation"
+        required: false
+        type: string
+        default: "./Build.sh doc"
+      html-path:
+        description: "Generated HTML directory uploaded to GitHub Pages"
+        required: false
+        type: string
+        default: "doc/html"
+      deploy:
+        description: "Deploy generated site to GitHub Pages"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Doxygen and Graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen graphviz
+
+      - name: Generate and validate documentation
+        run: ${{ inputs.doc-command }}
+
+      - name: Upload Pages artifact
+        if: ${{ inputs.deploy }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ inputs.html-path }}
+
+  deploy-pages:
+    if: ${{ inputs.deploy }}
+    needs: docs
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
