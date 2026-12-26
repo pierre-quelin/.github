@@ -500,6 +500,45 @@ jobs:
           cmake --preset android-arm64 "${EXTRA_ARGS[@]}"
           cmake --build --preset android-arm64 --parallel "$(nproc)"
           cmake --install build/android-arm64
+          python3 - <<'AAR'
+          import json, zipfile
+          from pathlib import Path
+
+          dist = Path("dist/linux-android-arm64")
+          aar_path = dist / "${{ inputs.project-name }}-arm64-v8a.aar"
+          with zipfile.ZipFile(aar_path, "w", zipfile.ZIP_DEFLATED) as zf:
+              zf.writestr(
+                  "AndroidManifest.xml",
+                  '<manifest xmlns:android="http://android.com" package="com.pierrequelin.foundation"/>\n',
+              )
+              zf.writestr("R.txt", "")
+              zf.writestr("proguard.txt", "-keep class com.pierrequelin.foundation.** { *; }\n")
+              with zipfile.ZipFile(dist / "_empty_classes.tmp", "w"):
+                  pass
+              zf.write(dist / "_empty_classes.tmp", "classes.jar")
+              (dist / "_empty_classes.tmp").unlink()
+              zf.writestr(
+                  "prefab/prefab.json",
+                  json.dumps({"schema_version": 2, "name": "${{ inputs.project-name }}", "dependencies": []}, indent=2) + "\n",
+              )
+              mod = "${{ inputs.project-name }}".lower()
+              zf.writestr(
+                  f"prefab/modules/{mod}/module.json",
+                  json.dumps({"export_libraries": ["-llog"], "library_name": f"lib{mod}"}, indent=2) + "\n",
+              )
+              zf.writestr(
+                  f"prefab/modules/{mod}/libs/android.arm64-v8a/abi.json",
+                  json.dumps({"abi": "arm64-v8a", "api": 24, "ndk": 27, "stl": "c++_static"}, indent=2) + "\n",
+              )
+              archive = dist / "lib" / f"lib{mod}.a"
+              if archive.exists():
+                  zf.write(archive, f"prefab/modules/{mod}/libs/android.arm64-v8a/lib{mod}.a")
+              inc_dir = dist / "include"
+              if inc_dir.exists():
+                  for hdr in inc_dir.rglob("*"):
+                      if hdr.is_file():
+                          zf.write(hdr, f"prefab/modules/{mod}/include/{hdr.relative_to(inc_dir).as_posix()}")
+          AAR
 
       - name: Verify ARM64 ELF output and absence of bundled OpenSSL
         shell: bash
