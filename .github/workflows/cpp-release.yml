@@ -340,8 +340,10 @@ jobs:
           .\Build.ps1 utest -Config Release
           $cpackConfig = Get-ChildItem -Path build -Filter "CPackConfig.cmake" -Recurse |
             Where-Object {
-              $_.DirectoryName -match 'msvc' -and
-              (Test-Path (Join-Path $_.DirectoryName "src\tools\statemachine_gen\Release\statemachine_gen.exe"))
+              $_.DirectoryName -match 'msvc' -and (
+                (Test-Path (Join-Path $_.DirectoryName "src\tools\statemachine_gen\Release\statemachine_gen.exe")) -or
+                (Test-Path (Join-Path $_.DirectoryName "lib\Foundation\src\tools\statemachine_gen\Release\statemachine_gen.exe"))
+              )
             } |
             Select-Object -First 1 -ExpandProperty FullName
           if (-not $cpackConfig) {
