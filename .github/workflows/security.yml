@@ -8,6 +8,11 @@ on:
         required: false
         type: string
         default: 'libusb-1.0-0-dev'
+      enable-java-kotlin:
+        description: 'Enable CodeQL analysis for java-kotlin'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,7 +27,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: ['actions', 'c-cpp']
+        language: ${{ fromJSON(inputs.enable-java-kotlin && '["actions", "c-cpp", "java-kotlin"]' || '["actions", "c-cpp"]') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -41,7 +46,7 @@ jobs:
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
-          build-mode: ${{ matrix.language == 'c-cpp' && 'manual' || 'none' }}
+          build-mode: ${{ matrix.language == 'actions' && 'none' || 'manual' }}
 
       - name: Build C++ targets for CodeQL
         if: matrix.language == 'c-cpp'
@@ -50,6 +55,11 @@ jobs:
           BUILD_TARGET: linux-x86_64-trixie
           BUILD_CONFIG: Release
         run: ./Build.sh --preset linux-gcc-release fetch gen
+
+      - name: Build Kotlin targets for CodeQL
+        if: matrix.language == 'java-kotlin' && hashFiles('tools/android/build.gradle.kts') != ''
+        shell: bash
+        run: gradle -p tools/android --no-daemon compileKotlin compileTestKotlin
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
