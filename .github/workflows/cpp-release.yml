@@ -199,7 +199,7 @@ jobs:
           with zipfile.ZipFile(aar_path, "w", zipfile.ZIP_DEFLATED) as zf:
               zf.writestr(
                   "AndroidManifest.xml",
-                  '<manifest xmlns:android="http://android.com" package="com.pierrequelin.foundation"/>\n',
+                  '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.pierrequelin.foundation"/>\n',
               )
               zf.writestr("R.txt", "")
               pg_file = Path("src/tools/design/ipc/_android/proguard-rules.pro")
