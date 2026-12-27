@@ -33,6 +33,11 @@ on:
         required: false
         type: boolean
         default: true
+      enable-android-arm64:
+        description: 'Enable Android NDK arm64-v8a release assets (.aar and .tar.gz)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -128,6 +133,115 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: release-linux-arm64
+          path: release-assets/
+
+  package-android-arm64:
+    if: inputs.enable-android-arm64
+    name: Package Android ARM64 (NDK + Prefab AAR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BUILD_TARGET: linux-android-arm64
+      BUILD_CONFIG: Release
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Verify Android NDK and install host dependencies
+        shell: bash
+        run: |
+          test -n "${ANDROID_NDK_HOME}"
+          test -f "${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake"
+          if [ -f tools/requirements.txt ]; then
+            python3 -m pip install --break-system-packages -r tools/requirements.txt
+          else
+            python3 -m pip install --break-system-packages xmlschema
+          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libusb-1.0-0-dev
+
+      - name: Fetch dependencies and build host generator
+        shell: bash
+        run: |
+          ./Build.sh fetch
+          if [ -d src/tools/statemachine_gen ] || [ -d lib/Foundation/src/tools/statemachine_gen ]; then
+            BUILD_TARGET=linux-x86_64-trixie cmake --preset linux-gcc-release
+            cmake --build --preset linux-gcc-release --target statemachine_gen --parallel "$(nproc)"
+          fi
+
+      - name: Build, test JVM helper, and package AAR + TGZ
+        shell: bash
+        run: |
+          EXTRA_ARGS=()
+          if [ -x "$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/src/tools/statemachine_gen/statemachine_gen")
+          elif [ -x "$PWD/build/linux-gcc-release/lib/Foundation/src/tools/statemachine_gen/statemachine_gen" ]; then
+            EXTRA_ARGS+=("-DSTATEMACHINE_GEN_EXECUTABLE=$PWD/build/linux-gcc-release/lib/Foundation/src/tools/statemachine_gen/statemachine_gen")
+          fi
+          cmake --preset android-arm64 "${EXTRA_ARGS[@]}"
+          cmake --build --preset android-arm64 --parallel "$(nproc)"
+          cmake --install build/android-arm64
+          cpack --preset android-arm64
+          if [ -f tools/android/build.gradle.kts ] && [ -f src/tools/design/ipc/_android/AndroidTlsBridgeHelper.kt ]; then
+            gradle -p tools/android --no-daemon test jar
+          fi
+          mkdir -p release-assets
+          cp build/android-arm64/*.tar.gz release-assets/
+          PROJECT_ID="${{ inputs.project-name || github.event.repository.name }}"
+          PROJECT_ID="${PROJECT_ID}" python3 - <<'AAR'
+          import json, os, zipfile
+          from pathlib import Path
+
+          proj = os.environ["PROJECT_ID"]
+          mod = proj.lower()
+          dist = Path("dist/linux-android-arm64")
+          aar_path = Path("release-assets") / f"{proj}-arm64-v8a.aar"
+          with zipfile.ZipFile(aar_path, "w", zipfile.ZIP_DEFLATED) as zf:
+              zf.writestr(
+                  "AndroidManifest.xml",
+                  '<manifest xmlns:android="http://android.com" package="com.pierrequelin.foundation"/>\n',
+              )
+              zf.writestr("R.txt", "")
+              pg_file = Path("src/tools/design/ipc/_android/proguard-rules.pro")
+              if pg_file.exists():
+                  zf.write(pg_file, "proguard.txt")
+              else:
+                  zf.writestr("proguard.txt", "-keep class com.pierrequelin.foundation.** { *; }\n")
+              built_jar = Path("tools/android/build/libs/classes.jar")
+              if built_jar.exists():
+                  zf.write(built_jar, "classes.jar")
+              else:
+                  tmp_jar = Path("release-assets/_empty_classes.tmp")
+                  with zipfile.ZipFile(tmp_jar, "w"):
+                      pass
+                  zf.write(tmp_jar, "classes.jar")
+                  tmp_jar.unlink()
+              zf.writestr(
+                  "prefab/prefab.json",
+                  json.dumps({"schema_version": 2, "name": proj, "dependencies": []}, indent=2) + "\n",
+              )
+              zf.writestr(
+                  f"prefab/modules/{mod}/module.json",
+                  json.dumps({"export_libraries": ["-llog"], "library_name": f"lib{mod}"}, indent=2) + "\n",
+              )
+              zf.writestr(
+                  f"prefab/modules/{mod}/libs/android.arm64-v8a/abi.json",
+                  json.dumps({"abi": "arm64-v8a", "api": 24, "ndk": 27, "stl": "c++_static"}, indent=2) + "\n",
+              )
+              archive = dist / "lib" / f"lib{mod}.a"
+              if archive.exists():
+                  zf.write(archive, f"prefab/modules/{mod}/libs/android.arm64-v8a/lib{mod}.a")
+              inc_dir = dist / "include"
+              if inc_dir.exists():
+                  for hdr in inc_dir.rglob("*"):
+                      if hdr.is_file():
+                          zf.write(hdr, f"prefab/modules/{mod}/include/{hdr.relative_to(inc_dir).as_posix()}")
+          AAR
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-android-arm64
           path: release-assets/
 
   package-windows-mingw64:
@@ -244,6 +358,7 @@ jobs:
     needs:
       - package-linux-x64
       - package-linux-arm64
+      - package-android-arm64
       - package-windows-mingw64
       - package-windows-msvc
     if: >-
@@ -252,6 +367,7 @@ jobs:
       && (needs.package-windows-mingw64.result == 'success')
       && (needs.package-windows-msvc.result == 'success')
       && (needs.package-linux-arm64.result == 'success' || needs.package-linux-arm64.result == 'skipped')
+      && (needs.package-android-arm64.result == 'success' || needs.package-android-arm64.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
