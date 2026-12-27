@@ -359,7 +359,6 @@ jobs:
           path: release-assets/
 
   publish:
-    if: ${{ !inputs.dry-run && always() }}
     name: Publish GitHub Release
     needs:
       - package-linux-x64
@@ -369,6 +368,7 @@ jobs:
       - package-windows-msvc
     if: >-
       always()
+      && !inputs.dry-run
       && (needs.package-linux-x64.result == 'success')
       && (needs.package-windows-mingw64.result == 'success')
       && (needs.package-windows-msvc.result == 'success')
