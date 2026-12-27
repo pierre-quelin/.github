@@ -500,6 +500,9 @@ jobs:
           cmake --preset android-arm64 "${EXTRA_ARGS[@]}"
           cmake --build --preset android-arm64 --parallel "$(nproc)"
           cmake --install build/android-arm64
+          if [ -f tools/android/build.gradle.kts ] && [ -f src/tools/design/ipc/_android/AndroidTlsBridgeHelper.kt ]; then
+            gradle -p tools/android --no-daemon test jar
+          fi
           python3 - <<'AAR'
           import json, zipfile
           from pathlib import Path
@@ -512,11 +515,19 @@ jobs:
                   '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.pierrequelin.foundation"/>\n',
               )
               zf.writestr("R.txt", "")
-              zf.writestr("proguard.txt", "-keep class com.pierrequelin.foundation.** { *; }\n")
-              with zipfile.ZipFile(dist / "_empty_classes.tmp", "w"):
-                  pass
-              zf.write(dist / "_empty_classes.tmp", "classes.jar")
-              (dist / "_empty_classes.tmp").unlink()
+              pg_file = Path("src/tools/design/ipc/_android/proguard-rules.pro")
+              if pg_file.exists():
+                  zf.write(pg_file, "proguard.txt")
+              else:
+                  zf.writestr("proguard.txt", "-keep class com.pierrequelin.foundation.** { *; }\n")
+              built_jar = Path("tools/android/build/libs/classes.jar")
+              if built_jar.exists():
+                  zf.write(built_jar, "classes.jar")
+              else:
+                  with zipfile.ZipFile(dist / "_empty_classes.tmp", "w"):
+                      pass
+                  zf.write(dist / "_empty_classes.tmp", "classes.jar")
+                  (dist / "_empty_classes.tmp").unlink()
               zf.writestr(
                   "prefab/prefab.json",
                   json.dumps({"schema_version": 2, "name": "${{ inputs.project-name }}", "dependencies": []}, indent=2) + "\n",
